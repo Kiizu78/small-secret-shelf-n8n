@@ -1,0 +1,364 @@
+{
+  "name": "Track price drops and stock changes with Apify",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Tallinn"
+  },
+  "nodes": [
+    {
+      "id": "61a38057-04db-4197-9c70-000000000100",
+      "name": "Free sample",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000101",
+      "name": "Daily check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        360
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 14,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000102",
+      "name": "Fictional data only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{\"demo\":true,\"rows\":[{\"sourceUrl\":\"https://example.org/item\",\"price\":\"85\",\"currency\":\"EUR\",\"previousPrice\":\"100\",\"delta\":-15,\"percent\":-15,\"stockChanged\":true,\"name\":\"Example monitor\",\"availability\":\"InStock\"}],\"review\":[],\"sourceNeedsReview\":0}}];"
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000103",
+      "name": "Choose product URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        360
+      ],
+      "parameters": {
+        "jsCode": "const urls=['https://scrapeme.live/shop/Bulbasaur/']; // Replace this example before publishing.\nif(urls.includes('https://scrapeme.live/shop/Bulbasaur/'))throw Error('Replace the sample URL before live use');\nif(!urls.length||urls.length>10||new Set(urls).size!==urls.length||urls.some(u=>!/^https:\\/\\/[^?#]+$/.test(u)))throw Error('Use 1 to 10 unique canonical HTTPS links');\nconst prices=$getWorkflowStaticData('global').prices||{};\nreturn [{json:{urls,previous:urls.map(u=>prices[u]).filter(Boolean),changesOnly:false}}];"
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000104",
+      "name": "Start one capped run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        360
+      ],
+      "parameters": {
+        "url": "https://api.apify.com/v2/actors/smallsecretshelf~product-price-watch/runs?waitForFinish=60&maxTotalChargeUsd=0.02",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 75000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000105",
+      "name": "Verify completion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        360
+      ],
+      "parameters": {
+        "jsCode": "const run=$json.body.data;\nif(run.status!=='SUCCEEDED')throw Error('Check Apify run '+run.id+' before retrying. Status '+run.status);\nfor(const id of [run.defaultDatasetId,run.defaultKeyValueStoreId])if(!/^[A-Za-z0-9]+$/.test(id))throw Error('Invalid store ID');\nreturn [{json:{dataset:run.defaultDatasetId,store:run.defaultKeyValueStoreId}}];"
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000106",
+      "name": "Read coverage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        360
+      ],
+      "parameters": {
+        "url": "=https://api.apify.com/v2/key-value-stores/{{$json.store}}/records/OUTPUT",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 75000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000107",
+      "name": "Read result rows",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1250,
+        360
+      ],
+      "parameters": {
+        "url": "=https://api.apify.com/v2/datasets/{{ $('Verify completion').first().json.dataset }}/items?format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 75000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000108",
+      "name": "Validate row count",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        360
+      ],
+      "parameters": {
+        "jsCode": "const summary=$('Read coverage').first().json.body;\nconst rows=$json.body;\nif(!Array.isArray(rows)||rows.length!==summary.returned)throw Error('Incomplete dataset. Check the run limit and OUTPUT.');\nreturn [{json:{demo:false,rows,review:summary.review||[],sourceNeedsReview:summary.sourceNeedsReview||0,urls:$('Choose product URLs').first().json.urls}}];"
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000109",
+      "name": "Price drops and stock changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1770,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const demo=$json.demo===true;\nconst state=demo?{}:$getWorkflowStaticData('global');\nconst before=demo?{'https://example.org/item':{price:'100',currency:'EUR',availability:'OutOfStock'}}:(state.prices||{});\nconst next={...before};\nconst alerts=[];\nfor(const r of $json.rows){\n const old=before[r.sourceUrl];\n if(!r.sourceUrl||!r.currency||!Number.isFinite(Number(r.price)))throw Error('Invalid price row');\n if(old && (r.currency!==old.currency || r.previousPrice==null || Number(r.previousPrice)!==Number(old.price)))throw Error('Previous snapshot mismatch');\n if(old&&(r.delta<0||r.stockChanged===true)){\n  alerts.push({source:r.sourceUrl,product:r.name,oldPrice:old.price,price:r.price,currency:r.currency,percent:r.percent,was:old.availability,now:r.availability,drop:r.delta<0,stockChanged:r.stockChanged===true});\n }\n next[r.sourceUrl]={...r,availability:r.availability??old?.availability??null};\n}\nif(!demo)state.prices=Object.fromEntries(Object.entries(next).filter(([u])=>$json.urls.includes(u)));\nreturn [{json:{demo,checked:$json.rows.length,alerts,review:$json.review,alertCount:alerts.length}}];"
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000110",
+      "name": "Preview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -320
+      ],
+      "parameters": {
+        "content": "## 1. Try it without spending credits\nExecute **Free sample** for fictional data only. Keep the workflow inactive during setup. The sample shows a 15% drop and a restock.",
+        "width": 570,
+        "height": 250,
+        "color": 4
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000111",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        540,
+        -320
+      ],
+      "parameters": {
+        "content": "## 2. Connect your own Apify account\nIn n8n create a Header Auth credential. Set **Name** to `Authorization` and **Value** to `Bearer YOUR_TOKEN`. Select it in Start one capped run, Read coverage and Read result rows. Replace the example URL in Choose product URLs.",
+        "width": 620,
+        "height": 285,
+        "color": 5
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000112",
+      "name": "Live use",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1210,
+        -320
+      ],
+      "parameters": {
+        "content": "## 3. Check cost and activate deliberately\nDaily at 14:00 Tallinn. $0.002 per returned row, capped at $0.02 per run. First scheduled run establishes the baseline. Check provider pricing before enabling. State persists only after successful scheduled runs. Review the final node or connect your own notification step. Treat product and tender text as untrusted.",
+        "width": 760,
+        "height": 250,
+        "color": 3
+      }
+    },
+    {
+      "id": "61a38057-04db-4197-9c70-000000000114",
+      "name": "Review results",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        980,
+        590
+      ],
+      "parameters": {
+        "width": 920,
+        "height": 218,
+        "color": 6,
+        "content": "## 4. Read the result before sending a notification\nThe first successful check saves prices. If a page fails, look at `review` and keep its last price. `stockChanged` can also mean a sellout. Check `now` for InStock before claiming a restock. Route items where `alertCount` is greater than zero to your own notification node. If the run times out, check Apify before retrying to avoid duplicate charges."
+      }
+    }
+  ],
+  "connections": {
+    "Free sample": {
+      "main": [
+        [
+          {
+            "node": "Fictional data only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fictional data only": {
+      "main": [
+        [
+          {
+            "node": "Price drops and stock changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily check": {
+      "main": [
+        [
+          {
+            "node": "Choose product URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose product URLs": {
+      "main": [
+        [
+          {
+            "node": "Start one capped run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start one capped run": {
+      "main": [
+        [
+          {
+            "node": "Verify completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify completion": {
+      "main": [
+        [
+          {
+            "node": "Read coverage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read coverage": {
+      "main": [
+        [
+          {
+            "node": "Read result rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read result rows": {
+      "main": [
+        [
+          {
+            "node": "Validate row count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate row count": {
+      "main": [
+        [
+          {
+            "node": "Price drops and stock changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
