@@ -93,14 +93,21 @@ def main():
     parser.add_argument("kind", choices=PRODUCTS)
     parser.add_argument("--live", action="store_true", help="Start one billable Apify run")
     parser.add_argument("--country", choices=["ALL", "EST", "FIN", "LVA", "LTU"])
+    parser.add_argument("--direction", choices=["shortened", "extended", "all"],
+                        help="Tender changes to include. Defaults to shortened.")
     parser.add_argument("--url", action="append", default=[])
     parser.add_argument("--state", type=Path, help="Local history file for live runs")
     args = parser.parse_args()
     kind = args.kind
+    require(kind == "tender" or not args.direction, "--direction applies only to tenders.")
     summary = {}
     if not args.live:
         require(not (args.state or args.url or args.country), "Demo takes only price or tender.")
         rows, prior, urls = demo(kind)
+        if args.direction == "extended":
+            for row in rows:
+                row.update(oldUtc="2030-01-15T10:00:00Z", newUtc="2030-01-22T10:00:00Z",
+                           direction="extended")
     else:
         path = args.state
         require(path is not None, "Choose a private history file with --state.")
@@ -119,7 +126,7 @@ def main():
             body = dict(urls=urls, previous=[old[u] for u in urls if u in old], changesOnly=False)
         else:
             require(not urls, "Tender takes --country, not --url.")
-            body = dict(country=args.country or "ALL", direction="shortened", upcomingOnly=True)
+            body = dict(country=args.country or "ALL", direction=args.direction or "shortened", upcomingOnly=True)
         rows, summary = fetch(kind, body)
     alerts, state = report(kind, rows, prior, urls)
     output = dict(mode="live" if args.live else "sample", tool=kind, rows=len(rows),
